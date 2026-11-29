@@ -1,0 +1,28 @@
+name: Build Activity repost macro
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'activity-macro/**'
+      - 'tools/build_activity_macro.py'
+      - '.github/workflows/ios-repost-macro.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and verify IPA
+        run: python3 tools/build_activity_macro.py
+      - name: Publish IPA and source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.3.0-macro --target "$GITHUB_SHA" --prerelease --title 'Automatic reposting 0.3.0 - Activity macro' --notes-file macro-output/release-notes.md macro-output/TikTok-47.4.0-Auto-Repost-0.3.0.ipa macro-output/TikTok-Auto-Repost-0.3.0-Source.zip macro-output/imports.json
