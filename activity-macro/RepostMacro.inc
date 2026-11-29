@@ -19,17 +19,26 @@
 - (void)p_upvoteClicked;
 - (BOOL)upvoted;
 - (id)parseAwemeIDFromNotice:(id)n;
+- (id)parseAwemeIDFromSchema:(id)s;
+- (long)groupType;
+- (long)ttk_filterGroup;
 + (id)sharedInstance;
 - (void)didSelectCellAtIndex:(long)i;
 - (void)clickRightPicture;
 @end
+@interface NSArray (RPMacroObjects)
++ (id)arrayWithObjects:(id)first,...;
+@end
 
 static id sourceList, sourceNav, sourceTop, openingFront, shareFront;
+static id inspectedRows, activityOwnerName, activityRowClass, lastRowOutcome;
+static BOOL mentionsOnly;
 static id rowVideo, playedModel, macroRepostView;
 static __weak id openedCell;
 static BOOL triedThumbnail;
 static int macroStage;
 static double macroDeadline, macroReadyAt;
+static double bottomSince;
 static NSUInteger rowsOpened, rowsSkipped;
 
 static BOOL inside(id view, id ancestor) {
@@ -82,25 +91,96 @@ static id cellText(id view, int depth) {
 }
 
 static id noticeForCell(id cell) {
-    id notice=get(cell,@"noticeModel") ?: get(cell,@"mNoticeModel");
-    return notice ?: get(cell,@"templateModel");
+    return get(cell,@"noticeModel") ?: get(cell,@"mNoticeModel") ?:
+        get(cell,@"templateModel") ?: get(get(cell,@"viewModel"),@"notice");
 }
 
-static BOOL isMention(id cell) {
-    if (!noticeForCell(cell)) return NO;
-    id label=[cellText(cell,0) lowercaseString];
+static long mentionGroup(void) {
+    static long group;
+    if (group>0) return group;
+    id filter=[objc_getClass("TTKNoticeFilterItemMention") new];
+    group=has(filter,"groupType")?[filter groupType]:26;
+    return group;
+}
+
+static BOOL mentionWords(id value) {
+    id label=[stringValue(value) lowercaseString];
     return contains(label,@"mentioned you") || contains(label,@"tagged you") ||
+        contains(label,@"mentioned your account") || contains(label,@"tagged your account") ||
+        contains(label,@"mentioned @") || contains(label,@"tagged @") ||
         contains(label,@"\u63d0\u5230\u4e86\u4f60") || contains(label,@"@\u4e86\u4f60");
 }
 
-static id videoForNotice(id notice) {
-    id manager=[objc_getClass("TTKNoticeAwemePreCacheManager") sharedInstance];
-    id video=has(manager,"parseAwemeIDFromNotice:")?text([manager parseAwemeIDFromNotice:notice]):@"";
-    if (!allDigits(video)) {
-        id model=get(notice,@"aweme") ?: get(get(notice,@"extraData"),@"aweme");
-        video=text(get(model,@"itemID"));
+static BOOL nativeMention(id notice) {
+    if (!notice) return NO;
+    if (has(notice,"ttk_filterGroup") && [notice ttk_filterGroup]==mentionGroup()) return YES;
+    return get(notice,@"atNotice")!=nil;
+}
+
+static id noticeTemplate(id cell,id notice) {
+    return get(notice,@"templateNotice") ?: get(cell,@"templateModel") ?: notice;
+}
+
+static BOOL mentionsList(id list) {
+    long group=mentionGroup();
+    id owner=viewOwner(list);
+    for (int i=0;owner&&i<6;i++,owner=get(owner,@"parentViewController")) {
+        id vm=get(owner,@"viewModel");
+        id dc=get(owner,@"dataController") ?: get(vm,@"dataController");
+        id timeline=get(vm,@"subListTimelineSectionViewModel");
+        id tab=get(owner,@"tabItem") ?: get(dc,@"tabItem") ?: get(vm,@"tabItem");
+        id dataGroup=get(tab,@"group") ?: get(dc,@"group") ?: get(timeline,@"group") ?: get(owner,@"group");
+        if (group>0 && [text(dataGroup) longLongValue]==group) return YES;
+        id title=[trim(get(tab,@"tabText") ?: get(owner,@"title")) lowercaseString];
+        if ([title isEqualToString:@"mentions"] || [title isEqualToString:@"mentions and tags"] ||
+            [title isEqualToString:@"mentions & tags"] || [title isEqualToString:@"tags and mentions"]) return YES;
     }
+    return NO;
+}
+
+static id modelID(id model) {
+    id video=text(get(model,@"itemID") ?: get(model,@"awemeId") ?: get(model,@"awemeID"));
     return allDigits(video)?video:nil;
+}
+
+static id videoForNotice(id cell,id notice) {
+    id manager=[objc_getClass("TTKNoticeAwemePreCacheManager") sharedInstance];
+    id template=noticeTemplate(cell,notice);
+    id at=get(notice,@"atNotice");
+    id candidates=[NSArray arrayWithObjects:notice ?: template ?: cell,template ?: cell,at ?: cell,nil];
+    for (NSUInteger i=0;i<[candidates count];i++) {
+        id item=[candidates objectAtIndex:i];
+        if (item==cell) continue;
+        id video=nil;
+        if (has(manager,"parseAwemeIDFromNotice:") &&
+            [item isKindOfClass:objc_getClass("AWENotificationModel")])
+            video=text([manager parseAwemeIDFromNotice:item]);
+        if (allDigits(video)) return video;
+        id model=get(item,@"aweme") ?: get(get(item,@"extraData"),@"aweme");
+        video=modelID(model) ?: modelID(item);
+        if (video) return video;
+        id related=get(item,@"relatedAwemes");
+        if ([related isKindOfClass:[NSArray class]] && [related count]==1 &&
+            (video=modelID([related objectAtIndex:0]))) return video;
+    }
+    id ui=get(template,@"templeteUI");
+    id routes=[NSArray arrayWithObjects:stringValue(get(ui,@"rightSchemaUrl")),
+        stringValue(get(ui,@"middleSchemaUrl")),stringValue(get(template,@"schemaUrl")),nil];
+    for (NSUInteger i=0;i<[routes count];i++) {
+        id route=[routes objectAtIndex:i];
+        if (![route length] || !has(manager,"parseAwemeIDFromSchema:")) continue;
+        id video=text([manager parseAwemeIDFromSchema:route]);
+        if (allDigits(video)) return video;
+    }
+    return nil;
+}
+
+static BOOL isMention(id cell,id notice,BOOL filtered) {
+    if (nativeMention(notice)) return YES;
+    id ui=get(noticeTemplate(cell,notice),@"templeteUI");
+    if (mentionWords(get(ui,@"content")) || mentionWords(get(ui,@"templateContent"))) return YES;
+    if (mentionWords(cellText(cell,0))) return YES;
+    return filtered && videoForNotice(cell,notice)!=nil;
 }
 
 static id currentVideoModel(id vc) {
@@ -117,15 +197,17 @@ static BOOL isCollection(id view) {
 static void findActivity(id view, int depth, id __strong *best, int *bestScore) {
     if (!view || depth>22 || [view isHidden] || [view alpha]<0.05) return;
     if ((isCollection(view) || [view isKindOfClass:objc_getClass("UITableView")]) && hittable(view)) {
-        int score=0;
+        BOOL filtered=mentionsList(view);
+        int score=filtered?200:0;
         id cells=[view visibleCells];
         for (NSUInteger i=0;i<[cells count];i++) {
             id cell=[cells objectAtIndex:i];
-            if (noticeForCell(cell)) score+=2;
-            if (isMention(cell)) score+=12;
+            id notice=noticeForCell(cell);
+            if (notice) score+=2;
+            if (isMention(cell,notice,filtered)) score+=20;
         }
         id name=className(viewOwner(view));
-        if (contains(name,@"NoticeSubList") || contains(name,@"ClassifiedNotice")) score+=3;
+        if (contains(name,@"NoticeSubList") || contains(name,@"ClassifiedNotice")) score+=4;
         if (score>*bestScore) { *best=view; *bestScore=score; }
     }
     id children=[view subviews];
@@ -186,6 +268,12 @@ static void resetMacro(void) {
     macroStage=0;
     rowsOpened=0;
     rowsSkipped=0;
+    mentionsOnly=NO;
+    inspectedRows=nil;
+    activityOwnerName=nil;
+    activityRowClass=nil;
+    lastRowOutcome=nil;
+    bottomSince=0;
 }
 
 static void returnToActivity(void) {
@@ -224,6 +312,7 @@ static void returnToActivity(void) {
 
 static void skipMacroRow(id detail) {
     rowsSkipped++;
+    lastRowOutcome=detail;
     engineMessage=detail;
     macroStage=5;
 }
@@ -240,10 +329,13 @@ static void activityStep(void) {
             return;
         }
         id owner=viewOwner(sourceList);
+        mentionsOnly=mentionsList(sourceList);
+        inspectedRows=[NSMutableDictionary dictionary];
+        activityOwnerName=className(owner);
         sourceNav=[owner navigationController] ?: [front navigationController];
         sourceTop=[sourceNav topViewController];
         macroStage=1;
-        engineMessage=@"Found Activity. Looking for mention rows.";
+        engineMessage=mentionsOnly?@"Found TikTok’s Mentions filter. Looking for video rows.":@"Found Activity. Checking row text and TikTok notification data.";
     }
     if (macroStage==5) { returnToActivity(); return; }
     if (macroStage==6) {
@@ -255,7 +347,12 @@ static void activityStep(void) {
         if (!openingFront && !hittable(sourceList) && front!=controller) openingFront=front;
         if (!playedModel && openingFront) {
             id displayed=currentVideoModel(openingFront);
-            if ([text(get(displayed,@"itemID")) isEqualToString:rowVideo]) playedModel=displayed;
+            id displayedID=modelID(displayed);
+            if (displayedID && (!rowVideo || [displayedID isEqualToString:rowVideo])) {
+                rowVideo=displayedID;
+                scanVideo=displayedID;
+                playedModel=displayed;
+            }
         }
         if (playedModel && !hittable(sourceList) && time>=macroReadyAt) {
             if (!matchesModel(playedModel,sessionSettings)) { skipMacroRow(@"Skipped a mention because its sound did not match."); return; }
@@ -283,7 +380,7 @@ static void activityStep(void) {
             triedThumbnail=YES;
             id cell=openedCell;
             if (hittable(get(cell,@"videoCoverView")) && has(cell,"clickRightPicture") &&
-                [videoForNotice(noticeForCell(cell)) isEqualToString:rowVideo])
+                (!rowVideo || [videoForNotice(cell,noticeForCell(cell)) isEqualToString:rowVideo]))
                 [cell clickRightPicture];
         }
         if (time>=macroDeadline) skipMacroRow(playedModel?@"Could not reach Share on this video.":@"Could not verify playback of the video linked to this mention.");
@@ -327,22 +424,22 @@ static void activityStep(void) {
     long best=0x7fffffff;
     for (NSUInteger i=0;i<[cells count];i++) {
         id cell=[cells objectAtIndex:i];
-        if (!isMention(cell) || !visibleView(cell)) continue;
+        if (!visibleView(cell)) continue;
         id path=[sourceList indexPathForCell:cell];
         if (!path) continue;
-        id notice=noticeForCell(cell), video=videoForNotice(notice);
-        id key=text(get(notice,@"noticeID") ?: get(notice,@"nidStr") ?: get(notice,@"uniqueID"));
-        if (![key length]) key=[NSString stringWithFormat:@"%ld:%ld:%@",[path section],[path row],video ?: @""];
+        if (!activityRowClass) activityRowClass=className(cell);
+        id notice=noticeForCell(cell), template=noticeTemplate(cell,notice);
+        id key=text(get(notice,@"noticeID") ?: get(template,@"noticeID") ?: get(notice,@"nidStr"));
+        if (![key length]) key=[NSString stringWithFormat:@"%ld:%ld",[path section],[path row]];
+        if (![inspectedRows objectForKey:key]) [inspectedRows setObject:@"seen" forKey:key];
+        if (!isMention(cell,notice,mentionsOnly)) continue;
         if ([activitySeen objectForKey:key]) continue;
-        if (!video) {
-            [activitySeen setObject:@"skipped" forKey:key];
-            rowsSkipped++;
-            continue;
-        }
+        id video=videoForNotice(cell,notice);
         long order=[path section]*100000+[path row];
         if (order<best) { best=order; chosen=cell; selectedPath=path; selectedVideo=video; noticeKey=key; }
     }
     if (chosen) {
+        bottomSince=0;
         BOOL collection=isCollection(sourceList);
         id delegate=[sourceList delegate];
         const char *selector=collection?"collectionView:didSelectItemAtIndexPath:":"tableView:didSelectRowAtIndexPath:";
@@ -350,6 +447,7 @@ static void activityStep(void) {
         if (!has(delegate,selector) && !has(chosen,"didSelectCellAtIndex:")) {
             rowsSkipped++;
             engineMessage=@"Skipped a mention whose row has no supported tap action.";
+            lastRowOutcome=engineMessage;
             return;
         }
         rowVideo=selectedVideo;
@@ -375,9 +473,16 @@ static void activityStep(void) {
     double bottom=content.height-bounds.size.height;
     if (bottom<0) bottom=0;
     if (offset.y>=bottom-2) {
-        stopEngine([NSString stringWithFormat:@"End of Activity. Opened %lu mention(s), skipped %lu.",rowsOpened,rowsSkipped]);
+        // Tick again after scrolling to give TikTok time to append a page.
+        if (!bottomSince) bottomSince=time;
+        if (time-bottomSince<4) return;
+        id detail=[NSString stringWithFormat:@"Checked %lu rows. Opened %lu, skipped %lu. Mentions filter: %@. View: %@ / %@. %@",
+            (unsigned long)[inspectedRows count],rowsOpened,rowsSkipped,mentionsOnly?@"yes":@"unverified",
+            activityOwnerName ?: @"unknown",activityRowClass ?: @"no cells",lastRowOutcome ?: @""];
+        stopEngine(detail);
         return;
     }
+    bottomSince=0;
     double y=offset.y+bounds.size.height*0.65;
     if (y>bottom) y=bottom;
     [sourceList setContentOffset:(CGPoint){offset.x,y} animated:YES];

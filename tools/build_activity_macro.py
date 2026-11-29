@@ -12,9 +12,9 @@ source = root / "activity-macro"
 output = root / "macro-output"
 output.mkdir(exist_ok=True)
 original = output / "base.ipa"
-ipa = output / "TikTok-47.4.0-Auto-Repost-0.3.0.ipa"
+ipa = output / "TikTok-47.4.0-Auto-Repost-0.3.1.ipa"
 dylib = output / "RepostSettings.dylib"
-source_zip = output / "TikTok-Auto-Repost-0.3.0-Source.zip"
+source_zip = output / "TikTok-Auto-Repost-0.3.1-Source.zip"
 
 base_url = ("https://github.com/risoekppoo-cyber/q7m4-zorbax-91n6-vexulo/releases/"
             "download/v0.2.1-hotfix/TikTok-47.4.0-Auto-Repost-0.2.1-hotfix.ipa")

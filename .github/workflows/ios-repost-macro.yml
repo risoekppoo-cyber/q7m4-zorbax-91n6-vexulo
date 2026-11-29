@@ -25,4 +25,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.3.0-macro --target "$GITHUB_SHA" --prerelease --title 'Automatic reposting 0.3.0 - Activity macro' --notes-file macro-output/release-notes.md macro-output/TikTok-47.4.0-Auto-Repost-0.3.0.ipa macro-output/TikTok-Auto-Repost-0.3.0-Source.zip macro-output/imports.json
+          gh release create v0.3.1-macro --target "$GITHUB_SHA" --prerelease --title 'Automatic reposting 0.3.1 - Activity macro' --notes-file macro-output/release-notes.md macro-output/TikTok-47.4.0-Auto-Repost-0.3.1.ipa macro-output/TikTok-Auto-Repost-0.3.1-Source.zip macro-output/imports.json

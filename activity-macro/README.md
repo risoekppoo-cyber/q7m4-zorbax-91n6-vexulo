@@ -4,4 +4,4 @@ The macro locates the notification list from its visible rows. It opens a mentio
 
 Open **RP Settings** to stop or check status. The macro runs with TikTok in the foreground. A repost is recorded as confirmed only after checking TikTok’s refreshed state.
 
-The iOS build, library imports, and IPA archive are verified in CI. The live iPhone navigation and repost action still need a device test. The scanner recognises English and Chinese mention labels.
+The iOS build, library imports, and IPA archive are verified in CI. The live iPhone navigation and repost action still need a device test. The scanner recognises TikTok’s Mentions group and notification metadata, plus English and Chinese mention labels. The final status reports how many rows it inspected and the list and row class it found.
