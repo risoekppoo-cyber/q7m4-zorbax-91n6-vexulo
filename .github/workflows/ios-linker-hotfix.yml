@@ -1,0 +1,34 @@
+name: iOS linker hotfix
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/audit_imports.py'
+      - 'tools/rebuild_linker_hotfix.py'
+      - '.github/workflows/ios-linker-hotfix.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-linker-hotfix-0.2.1
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build with Apple SDK and validate all imports
+        run: python3 tools/rebuild_linker_hotfix.py
+      - name: Publish verified hotfix IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: risoekppoo-cyber/q7m4-zorbax-91n6-vexulo
+        run: |
+          gh release create v0.2.1-hotfix --target "$GITHUB_SHA" --prerelease --title 'Automatic reposting 0.2.1 - launch fix' --notes-file hotfix-output/release-notes.md hotfix-output/TikTok-47.4.0-Auto-Repost-0.2.1-hotfix.ipa hotfix-output/TikTok-Auto-Repost-0.2.1-hotfix-Source.zip hotfix-output/imports.json hotfix-output/previous-imports.json hotfix-output/SHA256SUMS.txt
